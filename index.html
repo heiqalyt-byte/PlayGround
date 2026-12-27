@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1516" />
+  <title>Riftbound: 5v5</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="game-shell">
+    <canvas id="arena" aria-label="Riftbound arena"></canvas>
+    <div class="vignette"></div>
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">✦</span><div><b>RIFTBOUND</b><small>THE EMERALD FRONT</small></div></div>
+      <div class="match-info"><span id="blue-score">0</span><i>—</i><span id="red-score">0</span><div class="clock" id="clock">00:00</div></div>
+      <button class="menu-btn" id="pause-btn" aria-label="Pause">Ⅱ</button>
+    </header>
+    <section class="objective"><span class="objective-icon">◆</span><div><b id="objective-title">DESTROY THE ENEMY CORE</b><small id="objective-sub">Defend your crystal. Push the lane.</small></div><div class="objective-track"><span id="objective-fill"></span></div></section>
+    <div class="side-status" id="team-status"></div>
+    <div class="center-toast" id="toast"></div>
+    <section class="bottom-ui">
+      <div class="hero-card"><div class="hero-portrait"><span>✦</span><i>LV <b id="level">1</b></i></div><div class="hero-meta"><b>LYRA</b><small>ARCANE RANGER</small><div class="xp"><span id="xp-fill"></span></div><div class="health"><span id="hp-fill"></span></div><div class="mana"><span id="mana-fill"></span></div></div></div>
+      <div class="controls-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE <span>·</span> <kbd>SPACE</kbd> ATTACK</div>
+      <div class="ability-row">
+        <button class="ability" id="recall" title="Recall (B)"><span>⌂</span><small>B</small><i>RECALL</i></button>
+        <button class="ability" id="dash" title="Blink (Q)"><span>➤</span><small>Q</small><i>BLINK</i><em></em></button>
+        <button class="ability" id="burst" title="Arcane volley (E)"><span>✧</span><small>E</small><i>VOLLEY</i><em></em></button>
+        <button class="ability ultimate" id="ultimate" title="Starfall (R)"><span>☄</span><small>R</small><i>STARFALL</i><em></em></button>
+      </div>
+    </section>
+    <div class="mobile-stick" id="stick"><div class="stick-knob" id="knob"></div></div>
+    <div class="mobile-actions"><button id="mobile-attack">⚔</button><button id="mobile-skill">✧</button></div>
+    <div class="overlay" id="overlay"><div class="modal"><div class="modal-eyebrow">TACTICAL BRIEFING · 5v5</div><h1>THE RIFT<br><span>AWAKENS</span></h1><p>Five champions. One lane. Break through the enemy defenses and shatter their core.</p><div class="brief-grid"><div><b>✦ YOUR CHAMPION</b><span>LYRA · Arcane Ranger</span></div><div><b>⚔ YOUR SQUAD</b><span>4 allies · 5 rivals · minion waves</span></div></div><button class="start-btn" id="start-btn">ENTER THE RIFT <span>→</span></button><small class="modal-tip">WASD / ARROWS to move · SPACE to attack · Q E R abilities</small></div></div>
+    <div class="pause-overlay hidden" id="pause-overlay"><div class="pause-card"><span>⏸</span><h2>PAUSED</h2><p>The battle waits for no one.</p><button id="resume-btn">RESUME BATTLE</button></div></div>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>
