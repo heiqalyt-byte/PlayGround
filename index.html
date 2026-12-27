@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Goal Rush</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#07140f; font-family:Inter,system-ui,-apple-system,sans-serif; }
+    canvas { display:block; width:100%; height:100%; touch-action:none; }
+    #hud { position:fixed; inset:0 0 auto 0; height:82px; display:flex; align-items:flex-start; justify-content:space-between; padding:18px 22px; pointer-events:none; }
+    .score { min-width:170px; height:48px; display:flex; align-items:center; justify-content:center; gap:12px; border:1px solid rgba(255,255,255,.12); background:rgba(8,21,16,.78); backdrop-filter:blur(12px); border-radius:14px; box-shadow:0 8px 25px rgba(0,0,0,.2); }
+    .team { font-size:11px; text-transform:uppercase; letter-spacing:.16em; color:#a9bdb3; }
+    .num { font-size:24px; font-weight:900; color:#fff; }
+    #timer { min-width:76px; text-align:center; height:48px; line-height:48px; font-weight:800; letter-spacing:.08em; border-radius:14px; background:rgba(8,21,16,.78); border:1px solid rgba(255,255,255,.12); }
+    #status { position:fixed; left:50%; bottom:26px; transform:translateX(-50%); min-height:38px; display:flex; align-items:center; gap:10px; color:#eef6f1; background:rgba(8,21,16,.82); border:1px solid rgba(255,255,255,.12); border-radius:999px; padding:8px 14px; font-size:13px; pointer-events:none; }
+    #status b { color:#8df6a7; }
+    #controls { position:fixed; inset:auto 24px 28px 24px; display:flex; justify-content:space-between; pointer-events:none; }
+    .pad { width:150px; height:150px; border-radius:50%; opacity:.0; border:1px solid rgba(255,255,255,.15); background:rgba(255,255,255,.05); pointer-events:auto; }
+    #shoot { width:112px; height:112px; align-self:flex-end; border-radius:50%; border:2px solid rgba(255,255,255,.75); background:rgba(64,227,110,.18); color:white; font-weight:900; letter-spacing:.06em; pointer-events:auto; opacity:0; transform:rotate(-8deg); }
+    #shoot:active, #shoot.charging { background:rgba(64,227,110,.55); box-shadow:0 0 35px rgba(64,227,110,.5); }
+    @media (pointer: coarse), (max-width:900px) { .pad { opacity:.72; } #shoot { opacity:1; } #status { bottom:188px; } }
+    #goalBanner { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%) scale(.85); opacity:0; font-size:clamp(42px,8vw,92px); font-weight:1000; font-style:italic; letter-spacing:-.05em; color:white; text-shadow:0 8px 30px rgba(0,0,0,.55); pointer-events:none; transition:.25s; }
+    #goalBanner.show { opacity:1; transform:translate(-50%,-50%) scale(1); }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div class="score"><span class="team">You</span><span class="num" id="score">0</span></div>
+    <div id="timer">01:30</div>
+  </div>
+  <div id="status"><b>WASD</b> Move · <b>Hold / release</b> Shoot</div>
+  <div id="goalBanner">GOAL!</div>
+  <div id="controls"><div id="pad" class="pad"></div><button id="shoot" aria-label="Shoot">SHOOT</button></div>
+<script>
+const canvas=document.getElementById('game'), ctx=canvas.getContext('2d');
+let W=innerWidth,H=innerHeight,dpr=Math.min(devicePixelRatio||1,2);
+function resize(){W=innerWidth;H=innerHeight;dpr=Math.min(devicePixelRatio||1,2);canvas.width=W*dpr;canvas.height=H*dpr;canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0)}addEventListener('resize',resize);resize();
+
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='Space')keys.shoot=true});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;if(e.code==='Space')keys.shoot=false;});
+const pad=document.getElementById('pad'), shootBtn=document.getElementById('shoot');
+let touchMove={x:0,y:0};
+pad.addEventListener('pointerdown',e=>{pad.setPointerCapture(e.pointerId);touchMove.x=0;touchMove.y=0});
+pad.addEventListener('pointermove',e=>{const r=pad.getBoundingRect();const x=e.clientX-(r.left+r.width/2),y=e.clientY-(r.top+r.height/2);const m=Math.hypot(x,y)||1;touchMove.x=Math.max(-1,Math.min(1,x/55));touchMove.y=Math.max(-1,Math.min(1,y/55));});
+pad.addEventListener('pointerup',()=>{touchMove.x=touchMove.y=0});pad.addEventListener('pointercancel',()=>{touchMove.x=touchMove.y=0});
+let charging=false,charge=0;
+shootBtn.addEventListener('pointerdown',e=>{e.preventDefault();charging=true;charge=.15;shootBtn.classList.add('charging');shootBtn.setPointerCapture(e.pointerId)});
+shootBtn.addEventListener('pointerup',()=>{if(charging)releaseShot();charging=false;shootBtn.classList.remove('charging')});
+addEventListener('keydown',e=>{if(e.code==='Space')charging=true});addEventListener('keyup',e=>{if(e.code==='Space'&&charging){releaseShot();charging=false}});
+
+let field,goal,player,ball,score=0,time=90,gameOver=false,goalPause=0,particles=[];
+function reset(){
+  const fw=Math.min(W*.84,1000),fh=Math.min(H*.68,560),sx=(W-fw)/2,sy=Math.max(100,(H-fh)/2+18);
+  field={x:sx,y:sy,w:fw,h:fh};goal={x:field.x+field.w*.5-field.w*.115,y:field.y-6,w:field.w*.23,h:36};
+  player={x:field.x+field.w*.5,y:field.y+field.h*.73,r:19,a:0,dir:1};ball={x:player.x,y:player.y-30,r:11,vx:0,vy:0,spin:0};
+}
+reset();addEventListener('resize',reset);
+
+function releaseShot(){
+  const dist=Math.hypot(ball.x-player.x,ball.y-player.y);
+  if(dist<55){let dx=(goal.x+goal.w/2)-ball.x,dy=(goal.y+goal.h*.35)-ball.y;const l=Math.hypot(dx,dy)||1,p=.55+charge*.75;ball.vx=dx/l*680*p;ball.vy=dy/l*680*p;charge=0}
+}
+
+function goalCheck(){if(ball.y<field.y+42&&ball.x>goal.x+8&&ball.x<goal.x+goal.w-8&&ball.vy<0){score++;document.getElementById('score').textContent=score;const b=document.getElementById('goalBanner');b.classList.add('show');goalPause=75;setTimeout(()=>b.classList.remove('show'),900);for(let i=0;i<28;i++)particles.push({x:ball.x,y:ball.y,vx:(Math.random-.5)*9,vy:(Math.random-.5)*9,life:80,color:i%2?'#8df6a7':'#fff'})}}
+
+const last={t:performance.now(),time:performance.now()};setInterval(()=>{if(!gameOver&&goalPause<=0&&time>0)time--},1000);
+function update(dt){
+  if(charging){charge=Math.min(1,charge+dt*.012)}
+  if(goalPause>0){goalPause-=dt*.06;if(goalPause<=0){ball.x=player.x;ball.y=player.y-34;ball.vx=ball.vy=0}}
+  if(!gameOver&&goalPause<=0){
+    let dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+touchMove.x,dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+touchMove.y;
+    const l=Math.hypot(dx,dy)||1;if(l>1){dx/=l;dy/=l}player.x+=dx*260*dt;player.y+=dy*260*dt;
+    player.x=Math.max(field.x+28,Math.min(field.x+field.w-28,player.x));player.y=Math.max(field.y+50,Math.min(field.y+field.h-28,player.y));
+    if(keys.shoot&&!charging){charging=true}if(!keys.shoot&&charging){releaseShot();charging=false}
+    const bd=Math.hypot(ball.x-player.x,ball.y-player.y);if(bd<player.r+ball.r+2&&Math.hypot(ball.vx,ball.vy)<40){const a=Math.atan2(ball.y-player.y,ball.x-player.x);ball.x=player.x+Math.cos(a)*(player.r+ball.r);ball.y=player.y+Math.sin(a)*(player.r+ball.r)}
+  }
+  ball.x+=ball.vx*dt;ball.y+=ball.vy*dt;ball.vx*=Math.pow(.985,dt*60);ball.vy*=Math.pow(.985,dt*60);ball.spin+=Math.hypot(ball.vx,ball.vy)*dt*.03;
+  if(ball.x<field.x+ball.r||ball.x>field.x+field.w-ball.r){ball.x=Math.max(field.x+ball.r,Math.min(field.x+field.w-ball.r,ball.x));ball.vx*=-.65}if(ball.y<field.y+ball.r||ball.y>field.y+field.h-ball.r){ball.y=Math.max(field.y+ball.r,Math.min(field.y+field.h-ball.r,ball.y));ball.vy*=-.65}
+  goalCheck();particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.15;p.life--});particles=particles.filter(p=>p.life>0);
+  if(time<=0&&!gameOver){gameOver=true;document.getElementById('status').innerHTML='<b>Full time</b> · Refresh to play again'}
+}
+
+function rounded(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
+function draw(){
+  ctx.clearRect(0,0,W,H);
+  const sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#163929');sky.addColorStop(.55,'#0a2419');sky.addColorStop(1,'#07140f');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+  // distant stadium glow
+  ctx.fillStyle='rgba(179,255,205,.035)';for(let i=0;i<12;i++){ctx.beginPath();ctx.arc(W*(i+.5)/12,H*.12,70,0,Math.PI*2);ctx.fill()}
+  // pitch
+  ctx.save();ctx.beginPath();ctx.ellipse(field.x+field.w/2,field.y+field.h*.75,field.w*.62,field.h*.47,0,0,Math.PI*2);ctx.clip();ctx.fillStyle='#2d9a55';ctx.fillRect(field.x,field.y,field.w,field.h);ctx.fillStyle='rgba(255,255,255,.025)';for(let i=0;i<12;i++)ctx.fillRect(field.x+i*field.w/12,field.y,field.w/24,field.h);ctx.restore();
+  ctx.strokeStyle='rgba(235,255,241,.82)';ctx.lineWidth=3;ctx.strokeRect(field.x,field.y,field.w,field.h);
+  ctx.beginPath();ctx.moveTo(field.x,field.y+field.h/2);ctx.lineTo(field.x+field.w,field.y+field.h/2);ctx.stroke();ctx.beginPath();ctx.arc(field.x+field.w/2,field.y+field.h/2,field.w*.09,0,Math.PI*2);ctx.stroke();
+  ctx.strokeRect(field.x+field.w*.35,field.y,field.w*.30,field.h*.22);ctx.strokeRect(field.x+field.w*.42,field.y,field.w*.16,field.h*.09);
+  // goal
+  ctx.fillStyle='rgba(225,240,231,.16)';ctx.fillRect(goal.x+4,goal.y-4,goal.w-8,goal.h+28);ctx.strokeStyle='#eef8f1';ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(goal.x,goal.y+goal.h);ctx.lineTo(goal.x,goal.y);ctx.lineTo(goal.x+goal.w,goal.y);ctx.lineTo(goal.x+goal.w,goal.y+goal.h);ctx.stroke();ctx.lineWidth=1;ctx.beginPath();for(let x=goal.x;x<=goal.x+goal.w;x+=12){ctx.moveTo(x,goal.y);ctx.lineTo(x,goal.y+goal.h)}for(let y=goal.y;y<=goal.y+goal.h;y+=9){ctx.moveTo(goal.x,y);ctx.lineTo(goal.x+goal.w,y)}ctx.stroke();
+  // player shadow
+  ctx.fillStyle='rgba(0,0,0,.28)';ctx.beginPath();ctx.ellipse(player.x,player.y+22,26,9,0,0,Math.PI*2);ctx.fill();
+  // player
+  ctx.save();ctx.translate(player.x,player.y);ctx.fillStyle='#102c22';ctx.beginPath();ctx.arc(0,-10,12,Math.PI,0);ctx.fill();ctx.fillStyle='#f1c4a5';ctx.beginPath();ctx.arc(0,-20,9,0,Math.PI*2);ctx.fill();ctx.fillStyle='#f6be26';rounded(-15,-5,30,31,8);ctx.fill();ctx.fillStyle='#fff';ctx.font='bold 11px sans-serif';ctx.textAlign='center';ctx.fillText('10',0,15);ctx.fillStyle='#142c21';ctx.fillRect(-13,25,10,13);ctx.fillRect(3,25,10,13);ctx.restore();
+  // ball
+  ctx.save();ctx.translate(ball.x,ball.y);ctx.rotate(ball.spin);ctx.fillStyle='#f7f7ef';ctx.beginPath();ctx.arc(0,0,ball.r,0,Math.PI*2);ctx.fill();ctx.fillStyle='#18271f';for(let i=0;i<5;i++){ctx.rotate(Math.PI*2/5);ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(7,-3);ctx.lineTo(9,2);ctx.closePath();ctx.fill()}ctx.restore();
+  // aim guide
+  if(Math.hypot(ball.x-player.x,ball.y-player.y)<55&&charging){ctx.setLineDash([7,8]);ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(ball.x,ball.y);ctx.quadraticCurveTo((ball.x+goal.x+goal.w/2)/2,goal.y+50,goal.x+goal.w/2,goal.y+6);ctx.stroke();ctx.setLineDash([])}
+  particles.forEach(p=>{ctx.globalAlpha=Math.min(1,p.life/30);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,3,0,Math.PI*2);ctx.fill()});ctx.globalAlpha=1;
+  // charge meter
+  if(charging){ctx.strokeStyle='rgba(255,255,255,.2)';ctx.lineWidth=5;ctx.beginPath();ctx.arc(player.x,player.y,34,-Math.PI/2,-Math.PI/2+Math.PI*2*charge);ctx.stroke()}
+}
+function loop(now){const dt=Math.min(.033,(now-last.t)/16.667);last.t=now;update(dt);draw();const m=Math.floor(time/60),s=time%60;document.getElementById('timer').textContent=String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');requestAnimationFrame(loop)}requestAnimationFrame(loop);
+</script>
+</body>
+</html>
